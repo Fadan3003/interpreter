@@ -4,6 +4,7 @@
             document.getElementById("outpoot").style.backgroundColor = "white";
             fa_events.length = 0
             fa_inputs.length = 0
+            fa_displays.length = 0
             try {
                 eval(fa_compile(document.getElementById("inf").value))
             } catch (e) {
@@ -15,17 +16,15 @@
         }
 
         const close_app = () => {
+            mini()
             document.getElementById("outpoot").innerHTML = ``
             document.getElementById("outpoot").style.backgroundColor = "white"
         }
 
 
+        // Vollbild verlassen (Esc macht dasselbe)
         const mini = () => {
-            document.exitFullscreen();
-            document.body.innerHTML = localStorage.getItem("HTML")
-            document.getElementById("inf").value = localStorage.getItem("inf")
-            hl_setup()
-            document.body.style.backgroundColor = "white"
+            if (document.fullscreenElement) document.exitFullscreen()
         }
 
         function warn(text, size){
@@ -62,6 +61,7 @@
                 const cb = promptCallback
                 promptCallback = null
                 cb(value)
+                fa_refresh()
             }
         }
 
@@ -100,7 +100,7 @@
             else if (typeof e === "string") eval(e)
         }
 
-        const fa_run = (i) => fa_exec(fa_events[i])
+        const fa_run = (i) => { fa_exec(fa_events[i]); fa_refresh() }
 
         // if { cond, then: ..., else: ... }
         const fa_if = (cond, then, other) => {
@@ -120,7 +120,7 @@
         // input { "placeholder", variable }  -> the text is stored in the variable while typing
         const fa_inputs = []
 
-        const fa_input = (i, value) => fa_inputs[i](value)
+        const fa_input = (i, value) => { fa_inputs[i](value); fa_refresh() }
 
         const input = (prompt, setter) => {
             let attrs = ""
@@ -132,6 +132,65 @@
             document.getElementById("outpoot").insertAdjacentHTML("beforeend", `<input type="text" placeholder="${prompt}"${attrs}>`)
         }
 
+        // ---------------------------------------------------------------
+        // Live-Anzeige und Helfer für Variablen
+        //   display { var, size }   zeigt die Variable an und aktualisiert sich
+        //                           automatisch, wenn sie sich ändert
+        //   set { var, value }      var = value
+        //   add { var, value }      hängt value an var an (Text) / addiert (Zahl)
+        //   calc { var }            rechnet den Text in var aus, z.B. "12+3" -> "15"
+        //   newline { }             Zeilenumbruch zwischen Buttons
+        // ---------------------------------------------------------------
+
+        const fa_displays = []
+
+        const fa_get = (setter) => setter(undefined, "get")
+
+        function fa_refresh() {
+            for (const d of fa_displays) {
+                const v = fa_get(d.setter)
+                d.el.textContent = v === undefined || v === "" ? " " : String(v)
+            }
+        }
+
+        const display = (setter, size = 3) => {
+            if (!setter) throw new Error("Fa: display braucht eine Variable, z.B. display { name }")
+            setter("", true)   // make sure the variable exists
+            const tag = { 1: "h6", 2: "h5", 3: "h4", 4: "h3", 5: "h2", 6: "h1" }[size] || "h4"
+            const el = document.createElement(tag)
+            document.getElementById("outpoot").appendChild(el)
+            fa_displays.push({ setter, el })
+            fa_refresh()
+        }
+
+        const set = (setter, value) => {
+            setter(value)
+            fa_refresh()
+        }
+
+        const add = (setter, value) => {
+            const old = fa_get(setter)
+            setter(old === undefined ? value : old + value)
+            fa_refresh()
+        }
+
+        const calc = (setter) => {
+            const text = String(fa_get(setter) ?? "").trim()
+            if (!text) return
+            try {
+                const result = Function(`"use strict"; return (${text})`)()
+                if (typeof result !== "number" || !isFinite(result)) throw new Error()
+                setter(String(parseFloat(result.toFixed(10))))
+            } catch (e) {
+                warn(`"${text}" kann ich nicht ausrechnen`, 4)
+            }
+            fa_refresh()
+        }
+
+        const newline = () => {
+            document.getElementById("outpoot").appendChild(document.createElement("br"))
+        }
+
         const case_of = (if_var, eval_var) => {
             if(if_var = true){
                  eval(eval_var)
@@ -141,37 +200,12 @@
     
         
 
+        // Nur den Ausgabe-Bereich (#stage: Ausgabe + Popups) in den Vollbildmodus schicken.
+        // Die Seite selbst bleibt unverändert, daher funktionieren show/btn/color/warn/prompt
+        // auch im Vollbild, und Esc bringt einfach den Editor zurück.
         const oweride = () => {
-            localStorage.setItem("HTML", document.body.innerHTML);
-            localStorage.setItem("inf", document.getElementById("inf").value)
-            const out_from = document.getElementById("outpoot").innerHTML
-            document.documentElement.requestFullscreen();
-            document.body.style.backgroundColor = outpoot.style.backgroundColor;
-            document.body.innerHTML = out_from;
-            // Popup-Elemente wiederherstellen, damit warn() im Fullscreen funktioniert
-            const overlay = document.createElement("div");
-            overlay.className = "overlay";
-            overlay.id = "overlay";
-            overlay.style.display = "none";
-            const popup = document.createElement("div");
-            popup.className = "popup";
-            popup.id = "popup";
-            popup.style.display = "none";
-            popup.innerHTML = '<h2 id="popupText"></h2><button onclick="closePopup()">ok</button>';
-            document.body.appendChild(overlay);
-            document.body.appendChild(popup);
-            // Prompt-Popup wiederherstellen
-            const overlayPrompt = document.createElement("div");
-            overlayPrompt.className = "overlay";
-            overlayPrompt.id = "overlayPrompt";
-            overlayPrompt.style.display = "none";
-            const popupPrompt = document.createElement("div");
-            popupPrompt.className = "popup";
-            popupPrompt.id = "popupPrompt";
-            popupPrompt.style.display = "none";
-            popupPrompt.innerHTML = '<h2 id="promptText"></h2><input type="text" id="promptInput" style="width: 80%; padding: 5px; margin-bottom: 10px;"><br><button onclick="submitPrompt()">ok</button><button onclick="closePrompt()">cancel</button>';
-            document.body.appendChild(overlayPrompt);
-            document.body.appendChild(popupPrompt);
+            if (document.fullscreenElement) return
+            document.getElementById("stage").requestFullscreen()
         };
 
 
@@ -190,7 +224,12 @@
             prompt:  { params: ["text", "var"], vars: ["var"] },
             color:   { params: ["color"] },
             case_of: { params: ["if", "do"], lazy: ["do"] },
-            if:      { js: "fa_if", params: ["cond", "then", "else"], lazy: ["then", "else"] }
+            if:      { js: "fa_if", params: ["cond", "then", "else"], lazy: ["then", "else"] },
+            display: { params: ["var", "size"], vars: ["var"] },
+            set:     { params: ["var", "value"], vars: ["var"] },
+            add:     { params: ["var", "value"], vars: ["var"] },
+            calc:    { params: ["var"], vars: ["var"] },
+            newline: { params: [] }
         }
 
         function fa_skipString(src, i) {
@@ -312,11 +351,13 @@
             return out + escape(lit.slice(last, lit.length - 1)) + "`"
         }
 
-        // a variable parameter becomes a setter:  name  ->  (v, init) => { name = v }
+        // a variable parameter becomes a setter:  name  ->  (v, mode) => { name = v }
+        //   mode === "get" -> returns the current value (undefined if it does not exist)
+        //   mode === true  -> only creates the variable if it does not exist yet
         function fa_var(text) {
             const t = text.trim()
             if (!/^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*|\[[^\]\n]+\])*$/.test(t)) throw new Error(`Fa: "${t}" is not a variable name`)
-            return `(v, init) => { if (init) { try { if (${t} !== undefined) return } catch (e) {} } ${t} = v }`
+            return `(v, mode) => { if (mode === "get") { try { return ${t} } catch (e) { return undefined } } if (mode) { try { if (${t} !== undefined) return } catch (e) {} } ${t} = v }`
         }
 
         function fa_call(name, body) {
@@ -393,7 +434,12 @@
             prompt:  { _: "popup with input",     text: "question",            var: "variable that stores the answer" },
             color:   { _: "background color",     color: "css color" },
             case_of: { _: "run only if true",     if: "condition",             do: "what to run" },
-            if:      { _: "if / else",            cond: "condition",           then: "runs if true",  else: "runs if false" }
+            if:      { _: "if / else",            cond: "condition",           then: "runs if true",  else: "runs if false" },
+            display: { _: "live display",         var: "variable to show",     size: "size 1-6" },
+            set:     { _: "var = value",          var: "variable",             value: "new value" },
+            add:     { _: "append / add to var",  var: "variable",             value: "what to add" },
+            calc:    { _: "calculate var",        var: "variable with e.g. 12+3" },
+            newline: { _: "line break" }
         }
 
         let ac = null // { ta, items, index, start, pos }
